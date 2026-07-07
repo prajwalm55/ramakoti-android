@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ramakoti</string>
+    <string name="app_tagline">Count Every Chant. Continue Every Journey.</string>
+
+    <!-- Navigation labels -->
+    <string name="nav_home">Home</string>
+    <string name="nav_history">History</string>
+    <string name="nav_statistics">Statistics</string>
+    <string name="nav_goals">Goals</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_about">About</string>
+
+    <!-- Home -->
+    <string name="home_today_count">Today\'s Count</string>
+    <string name="home_total_count">Total Count</string>
+    <string name="home_session_count">Current Session</string>
+    <string name="home_selected_chant">Selected chant</string>
+    <string name="home_change_chant">Change chant</string>
+    <string name="home_start">Start</string>
+    <string name="home_pause">Pause</string>
+    <string name="home_resume">Resume</string>
+    <string name="home_stop">Stop</string>
+    <string name="home_reset">Reset</string>
+    <string name="home_listening">Listening…</string>
+    <string name="home_paused">Paused</string>
+    <string name="home_idle">Tap Start to begin chanting</string>
+    <string name="home_partial_prefix">Heard:</string>
+    <string name="home_session_saved">Session saved · %1$d chants in %2$s</string>
+
+    <!-- Chants -->
+    <string name="chant_sri_rama">Sri Rama</string>
+    <string name="chant_jai_sri_ram">Jai Sri Ram</string>
+    <string name="chant_om_namah_shivaya">Om Namah Shivaya</string>
+    <string name="chant_om_namo_narayanaya">Om Namo Narayanaya</string>
+    <string name="chant_hare_rama_hare_krishna">Hare Rama Hare Krishna</string>
+    <string name="chant_picker_title">Choose your chant</string>
+    <string name="chant_picker_subtitle">Only the selected chant will be counted.</string>
+
+    <!-- Reset confirmation -->
+    <string name="reset_dialog_title">Reset current session?</string>
+    <string name="reset_dialog_message">This clears the current session count. Saved history is not affected.</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_ok">OK</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_settings">Open settings</string>
+
+    <!-- Permissions -->
+    <string name="permission_mic_rationale_title">Microphone required</string>
+    <string name="permission_mic_rationale_message">Ramakoti listens for your chant to count it accurately. Audio never leaves your device and is not recorded.</string>
+    <string name="permission_mic_denied_title">Microphone permission denied</string>
+    <string name="permission_mic_denied_message">Please enable microphone access from system settings to use voice counting.</string>
+    <string name="permission_notifications_rationale">Allow notifications to receive your daily chanting reminder.</string>
+
+    <!-- Errors -->
+    <string name="error_speech_unavailable">Speech recognition is not available on this device.</string>
+    <string name="error_speech_no_match">Could not recognise. Continuing to listen…</string>
+    <string name="error_speech_network">Network unavailable. Recognition may be limited.</string>
+    <string name="error_speech_timeout">No speech detected. Continuing to listen…</string>
+    <string name="error_speech_generic">Speech recognition error. Restarting…</string>
+    <string name="error_speech_busy">Recognizer busy. Please wait…</string>
+    <string name="error_database">A storage error occurred. Please try again.</string>
+    <string name="error_unknown">Something went wrong.</string>
+
+    <!-- History -->
+    <string name="history_title">History</string>
+    <string name="history_filter_today">Today</string>
+    <string name="history_filter_yesterday">Yesterday</string>
+    <string name="history_filter_week">This week</string>
+    <string name="history_filter_month">This month</string>
+    <string name="history_filter_all">All time</string>
+    <string name="history_empty_title">No sessions yet</string>
+    <string name="history_empty_message">Start your first chanting session to see it here.</string>
+    <string name="history_session_count">%1$d chants</string>
+    <string name="history_session_duration">%1$s</string>
+    <string name="history_session_delete">Delete session</string>
+    <string name="history_undo">Undo</string>
+    <string name="history_deleted">Session deleted</string>
+
+    <!-- Statistics -->
+    <string name="stats_title">Statistics</string>
+    <string name="stats_range_daily">Daily</string>
+    <string name="stats_range_weekly">Weekly</string>
+    <string name="stats_range_monthly">Monthly</string>
+    <string name="stats_range_yearly">Yearly</string>
+    <string name="stats_total_chants">Total chants</string>
+    <string name="stats_total_sessions">Sessions</string>
+    <string name="stats_total_duration">Chanting time</string>
+    <string name="stats_average_per_day">Daily average</string>
+    <string name="stats_best_day">Best day</string>
+    <string name="stats_streak">Current streak</string>
+    <string name="stats_days">%1$d days</string>
+    <string name="stats_empty">Not enough data yet.</string>
+
+    <!-- Goals -->
+    <string name="goals_title">Goals</string>
+    <string name="goals_current_goal">Current goal</string>
+    <string name="goals_progress">%1$d / %2$d</string>
+    <string name="goals_percent">%1$d%%</string>
+    <string name="goals_remaining">%1$d remaining</string>
+    <string name="goals_completed">Goal completed. Om Namo Narayanaya.</string>
+    <string name="goals_set_goal">Set goal</string>
+    <string name="goals_edit_goal">Edit goal</string>
+    <string name="goals_delete_goal">Remove goal</string>
+    <string name="goals_preset_1k">1,000</string>
+    <string name="goals_preset_10k">10,000</string>
+    <string name="goals_preset_100k">100,000</string>
+    <string name="goals_preset_1m">1,000,000</string>
+    <string name="goals_custom">Custom</string>
+    <string name="goals_custom_hint">Enter target count</string>
+    <string name="goals_no_goal_title">No active goal</string>
+    <string name="goals_no_goal_message">Set a target to track your progress towards it.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Use dynamic color</string>
+    <string name="settings_dynamic_color_summary">Match your wallpaper on Android 12+.</string>
+
+    <string name="settings_chanting">Chanting</string>
+    <string name="settings_default_chant">Default chant</string>
+    <string name="settings_haptics">Vibration on count</string>
+    <string name="settings_haptics_summary">Gentle tick each time a chant is counted.</string>
+    <string name="settings_sound">Count sound</string>
+    <string name="settings_sound_summary">Subtle sound cue each time a chant is counted.</string>
+
+    <string name="settings_reminders">Reminders</string>
+    <string name="settings_reminder_enabled">Daily reminder</string>
+    <string name="settings_reminder_time">Reminder time</string>
+    <string name="settings_reminder_summary">You will be reminded once per day.</string>
+
+    <string name="settings_data">Data</string>
+    <string name="settings_backup">Backup data</string>
+    <string name="settings_backup_summary">Export sessions, goals, and preferences to a JSON file.</string>
+    <string name="settings_restore">Restore data</string>
+    <string name="settings_restore_summary">Import from a previously exported backup file.</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">Follow system</string>
+
+    <string name="settings_about_section">About</string>
+    <string name="settings_about">About Ramakoti</string>
+    <string name="settings_version">Version</string>
+
+    <string name="reminder_notification_channel_name">Daily reminder</string>
+    <string name="reminder_notification_channel_description">Daily nudges to keep your chanting practice consistent.</string>
+    <string name="reminder_notification_title">🙏 Time for today\'s Ramakoti</string>
+    <string name="reminder_notification_body">A few minutes of chanting keeps your streak alive.</string>
+
+    <!-- Backup/restore -->
+    <string name="backup_success">Backup saved successfully.</string>
+    <string name="backup_failure">Could not create backup.</string>
+    <string name="restore_success">Backup restored. Imported %1$d sessions.</string>
+    <string name="restore_failure">Could not restore backup file.</string>
+
+    <!-- About -->
+    <string name="about_title">About</string>
+    <string name="about_tagline">Count Every Chant. Continue Every Journey.</string>
+    <string name="about_description">Ramakoti is a fully offline chant counter that uses on-device speech recognition to accurately count sacred names. Your voice never leaves your device.</string>
+    <string name="about_privacy_title">Privacy</string>
+    <string name="about_privacy_body">No audio is recorded. Speech is processed on-device whenever supported and immediately discarded. No account is required.</string>
+    <string name="about_credits">Made with devotion.</string>
+
+    <!-- Accessibility -->
+    <string name="cd_open_menu">Open menu</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_selected">Selected</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_edit">Edit</string>
+    <string name="cd_add">Add</string>
+    <string name="cd_current_count">Current session count</string>
+    <string name="cd_today_count">Today\'s count</string>
+    <string name="cd_total_count">All time count</string>
+    <string name="cd_chant_flame">Chanting flame icon</string>
+</resources>

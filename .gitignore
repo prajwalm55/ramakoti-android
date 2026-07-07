@@ -1,0 +1,29 @@
+# Built application files
+*.apk
+*.aab
+
+# Kotlin/Gradle build outputs
+*.iml
+.gradle/
+.kotlin/
+/build/
+/captures/
+/app/build/
+/app/release/
+/app/debug/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration & secrets
+local.properties
+*.log
+*.jks
+*.keystore
+signing.properties
+keystore.properties
+google-services.json
+
+# IDE
+/.idea/
+/.vscode/
+.DS_Store

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand palette (also used in Compose theme). -->
+    <color name="saffron_primary">#E85D04</color>
+    <color name="saffron_deep">#BF4A00</color>
+    <color name="gold_secondary">#FFB627</color>
+    <color name="warm_white">#FFF8EE</color>
+    <color name="temple_orange">#FF8C42</color>
+    <color name="ink_dark">#1F1207</color>
+    <color name="ink_muted">#6D5A44</color>
+
+    <!-- Splash screen colors. Overridden in values-night. -->
+    <color name="splash_background">#FFF3D6</color>
+</resources>
