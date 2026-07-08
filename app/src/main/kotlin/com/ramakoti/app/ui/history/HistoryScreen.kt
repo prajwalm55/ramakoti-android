@@ -45,10 +45,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ramakoti.app.R
 import com.ramakoti.app.core.util.CountFormatter
 import com.ramakoti.app.core.util.DurationFormatter
+import com.ramakoti.app.domain.model.Chant
 import com.ramakoti.app.domain.model.ChantSession
-import com.ramakoti.app.domain.model.Chants
 import com.ramakoti.app.domain.model.HistoryFilter
+import com.ramakoti.app.ui.components.DestructiveConfirmDialog
 import com.ramakoti.app.ui.components.RamakotiCard
+import com.ramakoti.app.ui.components.resolvedName
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -96,7 +98,8 @@ fun HistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
                     items(state.sessions, key = { it.id }) { session ->
                         SessionRow(
                             session = session,
-                            onDelete = { viewModel.deleteSession(session) }
+                            chant = state.chantsById[session.chantId],
+                            onDelete = { viewModel.requestDelete(session) }
                         )
                     }
                     item { Spacer(Modifier.height(80.dp)) }
@@ -110,6 +113,18 @@ fun HistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
                 .align(Alignment.BottomCenter)
                 .padding(16.dp)
         ) { data -> Snackbar(snackbarData = data) }
+    }
+
+    state.pendingDelete?.let { session ->
+        DestructiveConfirmDialog(
+            title = stringResource(R.string.delete_session_title),
+            message = stringResource(R.string.delete_session_message),
+            onConfirm = viewModel::confirmDelete,
+            onDismiss = viewModel::dismissDelete
+        )
+        // Reference `session.id` to avoid an unused-variable warning while
+        // keeping the API explicit about which session is targeted.
+        @Suppress("UNUSED_EXPRESSION") session.id
     }
 }
 
@@ -148,7 +163,7 @@ private fun FilterChipsRow(current: HistoryFilter, onSelect: (HistoryFilter) -> 
 }
 
 @Composable
-private fun SessionRow(session: ChantSession, onDelete: () -> Unit) {
+private fun SessionRow(session: ChantSession, chant: Chant?, onDelete: () -> Unit) {
     RamakotiCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp)
@@ -156,7 +171,7 @@ private fun SessionRow(session: ChantSession, onDelete: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(Chants.byId(session.chantId).displayNameRes),
+                    text = chant?.resolvedName() ?: session.chantId,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )

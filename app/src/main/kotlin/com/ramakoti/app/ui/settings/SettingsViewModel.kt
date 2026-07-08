@@ -5,15 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ramakoti.app.core.reminder.ReminderScheduler
 import com.ramakoti.app.data.backup.BackupManager
-import com.ramakoti.app.domain.model.Chant
-import com.ramakoti.app.domain.model.Chants
 import com.ramakoti.app.domain.model.ThemeMode
 import com.ramakoti.app.domain.model.UserPreferences
 import com.ramakoti.app.domain.usecase.ObservePreferencesUseCase
 import com.ramakoti.app.domain.usecase.SetDynamicColorUseCase
 import com.ramakoti.app.domain.usecase.SetHapticsUseCase
+import com.ramakoti.app.domain.usecase.SetLenientMatchingUseCase
 import com.ramakoti.app.domain.usecase.SetReminderUseCase
-import com.ramakoti.app.domain.usecase.SetSelectedChantUseCase
 import com.ramakoti.app.domain.usecase.SetSoundUseCase
 import com.ramakoti.app.domain.usecase.SetThemeModeUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,37 +28,33 @@ class SettingsViewModel @Inject constructor(
     observePreferences: ObservePreferencesUseCase,
     private val setThemeMode: SetThemeModeUseCase,
     private val setDynamicColor: SetDynamicColorUseCase,
-    private val setSelectedChant: SetSelectedChantUseCase,
     private val setHaptics: SetHapticsUseCase,
     private val setSound: SetSoundUseCase,
     private val setReminder: SetReminderUseCase,
+    private val setLenientMatching: SetLenientMatchingUseCase,
     private val reminderScheduler: ReminderScheduler,
     private val backupManager: BackupManager
 ) : ViewModel() {
 
     data class State(
         val preferences: UserPreferences = UserPreferences.DEFAULT,
-        val chantPickerVisible: Boolean = false,
         val themePickerVisible: Boolean = false,
         val timePickerVisible: Boolean = false,
         val message: String? = null
     )
 
-    private val chantPickerVisible = MutableStateFlow(false)
     private val themePickerVisible = MutableStateFlow(false)
     private val timePickerVisible = MutableStateFlow(false)
     private val message = MutableStateFlow<String?>(null)
 
     val state: StateFlow<State> = combine(
         observePreferences(),
-        chantPickerVisible,
         themePickerVisible,
         timePickerVisible,
         message
-    ) { prefs, chant, theme, time, msg ->
+    ) { prefs, theme, time, msg ->
         State(
             preferences = prefs,
-            chantPickerVisible = chant,
             themePickerVisible = theme,
             timePickerVisible = time,
             message = msg
@@ -85,21 +79,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { setDynamicColor(enabled) }
     }
 
-    fun onChantPickerRequested() { chantPickerVisible.value = true }
-    fun onChantPickerDismissed() { chantPickerVisible.value = false }
-    fun onChantSelected(chant: Chant) {
-        viewModelScope.launch {
-            setSelectedChant(chant.id)
-            chantPickerVisible.value = false
-        }
-    }
-
     fun onHapticsToggled(enabled: Boolean) {
         viewModelScope.launch { setHaptics(enabled) }
     }
 
     fun onSoundToggled(enabled: Boolean) {
         viewModelScope.launch { setSound(enabled) }
+    }
+
+    fun onLenientMatchingToggled(enabled: Boolean) {
+        viewModelScope.launch { setLenientMatching(enabled) }
     }
 
     fun onReminderToggled(enabled: Boolean) {
@@ -142,7 +131,4 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun consumeMessage() { message.value = null }
-
-    /** Convenience lookup for the currently selected chant. */
-    fun currentChant(): Chant = Chants.byId(state.value.preferences.selectedChantId)
 }

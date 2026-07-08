@@ -14,8 +14,18 @@ data class UserPreferences(
     val reminderEnabled: Boolean,
     val reminderHour: Int,
     val reminderMinute: Int,
-    val language: String
+    val language: String,
+    /**
+     * When true, the recogniser counts a chant if at least [LENIENT_RATIO] of
+     * the phrase's words fuzzy-match. Designed for elderly devotees whose
+     * pronunciation may vary. When false, only exact word-boundary matches
+     * count.
+     */
+    val lenientMatchingEnabled: Boolean
 ) {
+    val fuzzyWordRatio: Double?
+        get() = if (lenientMatchingEnabled) LENIENT_RATIO else null
+
     companion object {
         val DEFAULT = UserPreferences(
             themeMode = ThemeMode.SYSTEM,
@@ -26,10 +36,12 @@ data class UserPreferences(
             reminderEnabled = false,
             reminderHour = 7,
             reminderMinute = 0,
-            language = LANGUAGE_SYSTEM
+            language = LANGUAGE_SYSTEM,
+            lenientMatchingEnabled = true
         )
 
         const val LANGUAGE_SYSTEM = "system"
+        const val LENIENT_RATIO = 0.5
     }
 }
 

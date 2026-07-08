@@ -7,6 +7,8 @@ import com.ramakoti.app.domain.model.ChantSession
 import com.ramakoti.app.domain.model.Goal
 import com.ramakoti.app.domain.model.ThemeMode
 import com.ramakoti.app.domain.model.UserPreferences
+import com.ramakoti.app.domain.repository.CustomChantRepository
+import com.ramakoti.app.domain.repository.CustomChantSnapshot
 import com.ramakoti.app.domain.repository.GoalRepository
 import com.ramakoti.app.domain.repository.PreferencesRepository
 import com.ramakoti.app.domain.repository.SessionRepository
@@ -32,6 +34,7 @@ class BackupManager @Inject constructor(
     private val sessionRepository: SessionRepository,
     private val goalRepository: GoalRepository,
     private val preferencesRepository: PreferencesRepository,
+    private val customChantRepository: CustomChantRepository,
     private val dateProvider: DateProvider,
     private val json: Json
 ) {
@@ -41,12 +44,14 @@ class BackupManager @Inject constructor(
         val sessions = sessionRepository.observeAllSessions().first()
         val goals = goalRepository.observeAllGoals().first()
         val prefs = preferencesRepository.preferences.first()
+        val customChants = customChantRepository.snapshot()
 
         val payload = BackupPayload(
             version = CURRENT_VERSION,
             exportedAtMs = dateProvider.nowMs(),
             sessions = sessions.map { it.toRecord() },
             goals = goals.map { it.toRecord() },
+            customChants = customChants.map { it.toRecord() },
             preferences = prefs.toRecord()
         )
         val encoded = json.encodeToString(payload)
@@ -63,14 +68,34 @@ class BackupManager @Inject constructor(
         val text = context.contentResolver.openInputStream(source)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: throw IllegalStateException("Could not open backup source for reading.")
         val payload = json.decodeFromString<BackupPayload>(text)
-        require(payload.version == CURRENT_VERSION) { "Unsupported backup version ${payload.version}." }
+        // Accept both v1 (no custom chants) and v2+ payloads. Backward compat.
+        require(payload.version in SUPPORTED_VERSIONS) {
+            "Unsupported backup version ${payload.version}."
+        }
 
         sessionRepository.replaceAll(payload.sessions.map { it.toDomain() })
         goalRepository.replaceAll(payload.goals.map { it.toDomain() })
+        customChantRepository.replaceAll(payload.customChants.map { it.toSnapshot() })
         payload.preferences?.let { restorePreferences(it) }
 
         BackupSummary(payload.sessions.size, payload.goals.size)
     }
+
+    private fun CustomChantSnapshot.toRecord() = CustomChantRecord(
+        id = id,
+        displayName = displayName,
+        primaryPhrase = primaryPhrase,
+        aliases = aliases,
+        createdAtMs = createdAtMs
+    )
+
+    private fun CustomChantRecord.toSnapshot() = CustomChantSnapshot(
+        id = id,
+        displayName = displayName,
+        primaryPhrase = primaryPhrase,
+        aliases = aliases,
+        createdAtMs = createdAtMs
+    )
 
     private suspend fun restorePreferences(record: PreferencesRecord) {
         preferencesRepository.setThemeMode(runCatching { ThemeMode.valueOf(record.themeMode) }.getOrDefault(ThemeMode.SYSTEM))
@@ -138,6 +163,7 @@ class BackupManager @Inject constructor(
     data class BackupSummary(val sessions: Int, val goals: Int)
 
     companion object {
-        const val CURRENT_VERSION = 1
+        const val CURRENT_VERSION = 2
+        private val SUPPORTED_VERSIONS = setOf(1, 2)
     }
 }

@@ -23,5 +23,6 @@ class PreferencesRepositoryImpl @Inject constructor(
     override suspend fun setReminderEnabled(enabled: Boolean) = source.setReminderEnabled(enabled)
     override suspend fun setReminderTime(hour: Int, minute: Int) = source.setReminderTime(hour, minute)
     override suspend fun setLanguage(language: String) = source.setLanguage(language)
+    override suspend fun setLenientMatching(enabled: Boolean) = source.setLenientMatching(enabled)
     override suspend fun clear() = source.clear()
 }

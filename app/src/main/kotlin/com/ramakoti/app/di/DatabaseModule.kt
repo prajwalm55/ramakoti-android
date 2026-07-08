@@ -3,6 +3,7 @@ package com.ramakoti.app.di
 import android.content.Context
 import androidx.room.Room
 import com.ramakoti.app.data.database.RamakotiDatabase
+import com.ramakoti.app.data.database.dao.CustomChantDao
 import com.ramakoti.app.data.database.dao.GoalDao
 import com.ramakoti.app.data.database.dao.SessionDao
 import dagger.Module
@@ -24,6 +25,7 @@ object DatabaseModule {
             RamakotiDatabase::class.java,
             RamakotiDatabase.DATABASE_NAME
         )
+            .addMigrations(RamakotiDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigrationOnDowngrade()
             .build()
 
@@ -32,4 +34,7 @@ object DatabaseModule {
 
     @Provides
     fun provideGoalDao(db: RamakotiDatabase): GoalDao = db.goalDao()
+
+    @Provides
+    fun provideCustomChantDao(db: RamakotiDatabase): CustomChantDao = db.customChantDao()
 }

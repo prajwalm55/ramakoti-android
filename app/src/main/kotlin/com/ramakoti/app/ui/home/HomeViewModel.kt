@@ -7,15 +7,20 @@ import com.ramakoti.app.data.speech.SpeechEvent
 import com.ramakoti.app.data.speech.SpeechRecognitionManager
 import com.ramakoti.app.domain.model.Chant
 import com.ramakoti.app.domain.model.Chants
+import com.ramakoti.app.domain.usecase.AddCustomChantUseCase
+import com.ramakoti.app.domain.usecase.DeleteCustomChantUseCase
+import com.ramakoti.app.domain.usecase.ObserveAllChantsUseCase
 import com.ramakoti.app.domain.usecase.ObservePreferencesUseCase
 import com.ramakoti.app.domain.usecase.ObserveTodayCountUseCase
 import com.ramakoti.app.domain.usecase.ObserveTotalCountUseCase
 import com.ramakoti.app.domain.usecase.SaveSessionUseCase
 import com.ramakoti.app.domain.usecase.SetSelectedChantUseCase
+import com.ramakoti.app.domain.usecase.UpdateCustomChantUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -24,24 +29,23 @@ import javax.inject.Inject
 /**
  * Coordinates the live counting screen.
  *
- * The view model owns the "session in progress" state — start time, current
- * count, active chant — and translates [SpeechEvent]s emitted by the injected
- * [SpeechRecognitionManager] into [HomeUiState] updates.
- *
- * Concurrency notes:
- *  * Persisting sessions on stop is guarded by [saveInFlight] so double-taps
- *    can't create duplicate rows.
- *  * All UI mutations go through [MutableStateFlow], ensuring StateFlow's
- *    equality-based deduplication.
+ * Observes the merged built-in + user-defined chant catalog and the user's
+ * preferences, keeps the currently selected chant resolved to a rich [Chant]
+ * value, and wires the fuzzy-matching preference through to
+ * [SpeechRecognitionManager].
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val speechManager: SpeechRecognitionManager,
     private val observePreferences: ObservePreferencesUseCase,
+    private val observeAllChants: ObserveAllChantsUseCase,
     private val observeTodayCount: ObserveTodayCountUseCase,
     private val observeTotalCount: ObserveTotalCountUseCase,
     private val saveSession: SaveSessionUseCase,
     private val setSelectedChant: SetSelectedChantUseCase,
+    private val addCustomChant: AddCustomChantUseCase,
+    private val updateCustomChant: UpdateCustomChantUseCase,
+    private val deleteCustomChant: DeleteCustomChantUseCase,
     private val dateProvider: DateProvider
 ) : ViewModel() {
 
@@ -52,12 +56,20 @@ class HomeViewModel @Inject constructor(
     private var saveInFlight: Boolean = false
 
     init {
-        observePreferences()
-            .onEach { prefs ->
-                val chant = Chants.byId(prefs.selectedChantId)
+        // Combine the full catalog with the user's preferences so the
+        // currently-selected chant is always resolved against the latest
+        // known chant list (built-in + custom).
+        combine(observePreferences(), observeAllChants()) { prefs, chants ->
+            val selected = chants.firstOrNull { it.id == prefs.selectedChantId } ?: Chants.DEFAULT
+            Triple(prefs, chants, selected)
+        }
+            .onEach { (prefs, chants, selected) ->
+                speechManager.setFuzzyWordRatio(prefs.fuzzyWordRatio)
                 _state.value = _state.value.copy(
-                    selectedChant = chant,
-                    hapticsEnabled = prefs.hapticsEnabled
+                    availableChants = chants,
+                    selectedChant = selected,
+                    hapticsEnabled = prefs.hapticsEnabled,
+                    lenientMatching = prefs.lenientMatchingEnabled
                 )
             }
             .launchIn(viewModelScope)
@@ -172,11 +184,54 @@ class HomeViewModel @Inject constructor(
     fun onChantSelected(chant: Chant) {
         _state.value = _state.value.copy(selectedChant = chant, chantPickerVisible = false)
         viewModelScope.launch { setSelectedChant(chant.id) }
-        // If a session is running, restart the recognizer with the new chant so
-        // the new phrases are matched immediately.
         if (_state.value.status == SessionStatus.RUNNING) {
             speechManager.start(chant)
         }
+    }
+
+    // ---- Custom chant management --------------------------------------
+
+    fun onAddCustomChantRequested() {
+        _state.value = _state.value.copy(chantEditor = ChantEditorState(editing = null))
+    }
+
+    fun onEditCustomChantRequested(chant: Chant) {
+        if (!chant.isCustom) return
+        _state.value = _state.value.copy(chantEditor = ChantEditorState(editing = chant))
+    }
+
+    fun onCustomChantEditorDismissed() {
+        _state.value = _state.value.copy(chantEditor = null)
+    }
+
+    fun onCustomChantSaved(displayName: String, primaryPhrase: String, aliases: List<String>) {
+        val editing = _state.value.chantEditor?.editing
+        viewModelScope.launch {
+            if (editing == null) {
+                addCustomChant(displayName, primaryPhrase, aliases)
+            } else {
+                val dbId = editing.id.removePrefix(Chant.CUSTOM_ID_PREFIX).toLongOrNull()
+                if (dbId != null) {
+                    updateCustomChant(dbId, displayName, primaryPhrase, aliases)
+                }
+            }
+        }
+        _state.value = _state.value.copy(chantEditor = null)
+    }
+
+    fun onDeleteCustomChantRequested(chant: Chant) {
+        if (!chant.isCustom) return
+        _state.value = _state.value.copy(chantPendingDelete = chant)
+    }
+
+    fun onDeleteCustomChantDismissed() {
+        _state.value = _state.value.copy(chantPendingDelete = null)
+    }
+
+    fun onDeleteCustomChantConfirmed() {
+        val target = _state.value.chantPendingDelete ?: return
+        viewModelScope.launch { deleteCustomChant(target) }
+        _state.value = _state.value.copy(chantPendingDelete = null)
     }
 
     fun clearTransientMessage() {

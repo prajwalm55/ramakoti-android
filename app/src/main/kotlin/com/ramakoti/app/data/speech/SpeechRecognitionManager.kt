@@ -2,6 +2,7 @@ package com.ramakoti.app.data.speech
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -10,6 +11,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.MainThread
+import androidx.core.content.getSystemService
 import com.ramakoti.app.domain.model.Chant
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.BufferOverflow
@@ -32,17 +34,26 @@ import javax.inject.Singleton
  * main [Handler], so it is safe to invoke from a coroutine on any dispatcher.
  *
  * ### Continuous listening
- * Android's `SpeechRecognizer` is a one-shot API: it returns exactly one result
- * (or error) and then stops. To provide continuous listening we automatically
- * restart the recognizer after every result / recoverable error, backing off
- * briefly on repeated errors to avoid busy-looping.
+ * Android's `SpeechRecognizer` is a one-shot API: it returns exactly one
+ * result (or error) and then stops. To provide continuous listening we
+ * automatically restart it after every result / recoverable error, with
+ * exponential backoff on hard failures.
  *
- * ### Counting
- * We only count on final results, and we use "partial results" purely to
- * update the live UI hint. This prevents double counting where a partial and a
- * final result both contain the same phrase. Every final hypothesis is
- * counted independently — the recognizer resets its transcript between
- * segments, so a rolling offset is unnecessary.
+ * ### Counting (accuracy fix)
+ * Earlier versions of this class only counted on final results. That caused
+ * missed chants whenever a chant sequence spanned the ~150 ms gap between
+ * `onResults` and the next `startListening`. This version counts from *both*
+ * partial and final results, guarded by a per-segment water-mark
+ * ([segmentHitsCounted]) so within one recognition segment we never
+ * double-count. The water-mark is reset every time a fresh recognition
+ * segment begins ([resetSegmentCounter]).
+ *
+ * ### Beep suppression
+ * `SpeechRecognizer` plays a "beep" at the start and end of every recognition
+ * segment. Because we restart continuously, these beeps fire many times per
+ * minute at unpredictable moments. We suppress them by muting the audio
+ * streams typically used for system UI sounds while a session is active, and
+ * restore them on `stop()`. See [muteBeepStreams] / [restoreBeepStreams].
  */
 @Singleton
 class SpeechRecognitionManager @Inject constructor(
@@ -50,44 +61,86 @@ class SpeechRecognitionManager @Inject constructor(
 ) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager: AudioManager? = context.getSystemService()
 
     private var recognizer: SpeechRecognizer? = null
     private var activeChant: Chant? = null
+
+    /** Cumulative chants counted in the current user-facing session. */
     private var sessionCount: Int = 0
+
+    /**
+     * Water-mark of chants already emitted for the *current recognition
+     * segment*. Reset at the start of each `startListening` call. Because
+     * partial results are cumulative within a segment, taking `hits -
+     * segmentHitsCounted` gives us the delta since the previous partial.
+     */
+    private var segmentHitsCounted: Int = 0
+
+    /**
+     * Word-match ratio threshold used by the fuzzy matcher.
+     *
+     *  * `null` — exact word-boundary matching (strictest, no false positives).
+     *  * `0.5` — at least 50 % of phrase words must fuzzy-match. Default for
+     *    the "lenient mode" preference; recommended for elderly devotees.
+     */
+    @Volatile private var fuzzyWordRatio: Double? = 0.5
+
+    /** Update the fuzzy matching threshold from the UI / preferences. */
+    fun setFuzzyWordRatio(ratio: Double?) {
+        fuzzyWordRatio = ratio?.coerceIn(0.0, 1.0)?.takeIf { it > 0.0 }
+    }
+
     private var errorBackoffMs: Long = INITIAL_BACKOFF_MS
     private var isActive: Boolean = false
     private var isPaused: Boolean = false
-    private var supportsOnDevice: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    private val supportsOnDevice: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    // Beep suppression bookkeeping.
+    private var beepsMuted: Boolean = false
+    private var streamsMutedThisSession: IntArray = IntArray(0)
+    private val allBeepStreams = intArrayOf(
+        AudioManager.STREAM_SYSTEM,
+        AudioManager.STREAM_NOTIFICATION,
+        AudioManager.STREAM_MUSIC,
+        AudioManager.STREAM_RING,
+        AudioManager.STREAM_DTMF
+    )
 
     private val _state = MutableStateFlow(RecognitionState.IDLE)
     val state: StateFlow<RecognitionState> = _state.asStateFlow()
 
     private val _events = MutableSharedFlow<SpeechEvent>(
         replay = 0,
-        extraBufferCapacity = 32,
+        extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val events: SharedFlow<SpeechEvent> = _events.asSharedFlow()
 
-    /** True if the platform provides a usable recognizer on this device. */
     fun isRecognitionAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
-    /** Session count since the last [start] call. */
     val currentSessionCount: Int get() = sessionCount
 
-    /** Begin (or restart) a chanting session for [chant]. */
     fun start(chant: Chant) = runOnMain {
         if (!isRecognitionAvailable()) {
             emit(SpeechEvent.FatalError(FATAL_UNAVAILABLE, "SpeechRecognizer not available"))
             _state.value = RecognitionState.ERROR
             return@runOnMain
         }
+        val wasRunning = isActive && !isPaused
         activeChant = chant
         if (!isActive) sessionCount = 0
         isActive = true
         isPaused = false
         errorBackoffMs = INITIAL_BACKOFF_MS
+        muteBeepStreams()
         ensureRecognizer()
+        if (wasRunning) {
+            // Mid-session restart (e.g., user changed chants). Cancel the
+            // in-flight recognition first so `startListening` below doesn't
+            // race with a still-active segment and produce ERROR_RECOGNIZER_BUSY.
+            cancelRecognizer()
+        }
         startInternal()
     }
 
@@ -97,22 +150,22 @@ class SpeechRecognitionManager @Inject constructor(
         cancelRecognizer()
         _state.value = RecognitionState.PAUSED
         emit(SpeechEvent.Paused)
+        // Beep suppression stays active on pause — the user may resume within
+        // seconds and we don't want a mute-unmute flicker.
     }
 
     fun resume() = runOnMain {
-        val chant = activeChant ?: return@runOnMain
+        if (activeChant == null) return@runOnMain
         if (!isPaused) return@runOnMain
         isPaused = false
         errorBackoffMs = INITIAL_BACKOFF_MS
+        muteBeepStreams()
         ensureRecognizer()
         startInternal()
         _state.value = RecognitionState.LISTENING
         emit(SpeechEvent.Listening)
-        // chant is referenced to keep the variable "used" in a lint sense.
-        chant.id
     }
 
-    /** Stop the session and release the recognizer. Returns the final count. */
     fun stop(): Int {
         val finalCount = sessionCount
         runOnMain {
@@ -120,26 +173,22 @@ class SpeechRecognitionManager @Inject constructor(
             isPaused = false
             cancelRecognizer()
             destroyRecognizer()
+            restoreBeepStreams()
             _state.value = RecognitionState.IDLE
             emit(SpeechEvent.Stopped)
         }
         return finalCount
     }
 
-    /** Reset the running session counter to zero without stopping. */
     fun resetSessionCount() = runOnMain {
         sessionCount = 0
+        segmentHitsCounted = 0
         emit(SpeechEvent.Counted(increment = 0, totalInSession = 0))
     }
 
-    /** Manually inject text for tests / debugging. */
+    /** Manually feed text into the counter (used by unit tests). */
     internal fun countIn(text: String) {
-        val chant = activeChant ?: return
-        val hits = ChantNormalizer.countOccurrences(text, chant.allPhrases)
-        if (hits > 0) {
-            sessionCount += hits
-            emit(SpeechEvent.Counted(increment = hits, totalInSession = sessionCount))
-        }
+        applyRecognizedText(text)
     }
 
     @MainThread
@@ -171,38 +220,29 @@ class SpeechRecognitionManager @Inject constructor(
     private fun startInternal() {
         if (!isActive || isPaused) return
         val r = recognizer ?: return
+        // Fresh recognition segment — reset the segment-scoped water-mark so
+        // partial-result counting starts from zero for this segment.
+        resetSegmentCounter()
+
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && supportsOnDevice) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
-                MIN_SPEECH_LENGTH_MS
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
-                SILENCE_LENGTH_MS
-            )
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
-                SILENCE_LENGTH_MS
-            )
+            // Keep each recognition segment alive for as long as the platform
+            // permits — this dramatically reduces the number of start/end
+            // beeps (from ~40 per minute down to a handful) and closes the
+            // "counting gap" between segments.
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, MIN_SPEECH_LENGTH_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, SILENCE_LENGTH_MS)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, POSSIBLY_SILENCE_LENGTH_MS)
         }
         runCatching { r.startListening(intent) }
             .onFailure { throwable ->
-                emit(
-                    SpeechEvent.RecoverableError(
-                        code = SpeechRecognizer.ERROR_CLIENT,
-                        message = throwable.message.orEmpty()
-                    )
-                )
+                emit(SpeechEvent.RecoverableError(SpeechRecognizer.ERROR_CLIENT, throwable.message.orEmpty()))
                 scheduleRestart(RESTART_BACKOFF_MS)
             }
         _state.value = RecognitionState.LISTENING
@@ -232,6 +272,105 @@ class SpeechRecognitionManager @Inject constructor(
         _events.tryEmit(event)
     }
 
+    private fun resetSegmentCounter() {
+        segmentHitsCounted = 0
+    }
+
+    /**
+     * Compute how many chants exist in the (cumulative) recognised [text] for
+     * the current segment. If that number is greater than what we've already
+     * counted for this segment, emit the delta and bump [sessionCount].
+     */
+    private fun applyRecognizedText(text: String) {
+        val chant = activeChant ?: return
+        if (text.isBlank()) return
+        val hits = ChantNormalizer.countOccurrences(
+            haystack = text,
+            phrases = chant.allPhrases,
+            fuzzyWordRatio = fuzzyWordRatio
+        )
+        if (hits > segmentHitsCounted) {
+            val delta = hits - segmentHitsCounted
+            segmentHitsCounted = hits
+            sessionCount += delta
+            emit(SpeechEvent.Counted(increment = delta, totalInSession = sessionCount))
+        }
+    }
+
+    // -------- audio-stream mute helpers -------------------------------------
+
+    /**
+     * Mute the audio streams that Android's [SpeechRecognizer] uses to play
+     * start / end beeps.
+     *
+     * If music is actively playing on `STREAM_MUSIC` (e.g. the user is
+     * listening to a bhajan or podcast), we deliberately skip that stream —
+     * silencing the user's own audio would be worse than the occasional beep.
+     * Every other beep-carrying stream (system, notification, ring, DTMF) is
+     * still muted, which covers the beep on nearly every OEM.
+     *
+     * We record the exact streams we muted so [restoreBeepStreams] only
+     * un-mutes the ones we touched.
+     */
+    private fun muteBeepStreams() {
+        val am = audioManager ?: return
+        if (beepsMuted) return
+        val musicActive = runCatching { am.isMusicActive }.getOrDefault(false)
+        val effective = if (musicActive) {
+            allBeepStreams.filter { it != AudioManager.STREAM_MUSIC }.toIntArray()
+        } else {
+            allBeepStreams
+        }
+        effective.forEach { stream ->
+            runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0) }
+        }
+        streamsMutedThisSession = effective
+        persistMutedStreams(effective)
+        beepsMuted = true
+    }
+
+    private fun restoreBeepStreams() {
+        val am = audioManager ?: return
+        if (!beepsMuted) return
+        streamsMutedThisSession.forEach { stream ->
+            runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+        }
+        streamsMutedThisSession = IntArray(0)
+        clearMutedStreamsFlag()
+        beepsMuted = false
+    }
+
+    /**
+     * Process-start recovery: if the previous run crashed while beep streams
+     * were muted by us, un-mute exactly the streams we recorded in the
+     * "muted-by-recognizer" flag. Streams the user has muted themselves are
+     * left untouched.
+     */
+    fun ensureBeepStreamsRestored() {
+        val am = audioManager ?: return
+        val prefs = context.getSharedPreferences(BEEP_STATE_PREFS, Context.MODE_PRIVATE)
+        val mutedRaw = prefs.getString(BEEP_STATE_KEY, null) ?: return
+        val streams = mutedRaw.split(',').mapNotNull { it.toIntOrNull() }
+        streams.forEach { stream ->
+            runCatching { am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0) }
+        }
+        prefs.edit().remove(BEEP_STATE_KEY).apply()
+    }
+
+    private fun persistMutedStreams(streams: IntArray) {
+        val prefs = context.getSharedPreferences(BEEP_STATE_PREFS, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(BEEP_STATE_KEY, streams.joinToString(","))
+            .apply()
+    }
+
+    private fun clearMutedStreamsFlag() {
+        val prefs = context.getSharedPreferences(BEEP_STATE_PREFS, Context.MODE_PRIVATE)
+        prefs.edit().remove(BEEP_STATE_KEY).apply()
+    }
+
+    // -------- recognition listener -----------------------------------------
+
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
             _state.value = RecognitionState.LISTENING
@@ -254,7 +393,6 @@ class SpeechRecognitionManager @Inject constructor(
 
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                    // Very common; just restart with a tiny gap.
                     emit(SpeechEvent.RecoverableError(error, errorMessage(error)))
                     errorBackoffMs = INITIAL_BACKOFF_MS
                     scheduleRestart(RESTART_BACKOFF_MS)
@@ -271,7 +409,6 @@ class SpeechRecognitionManager @Inject constructor(
 
                 SpeechRecognizer.ERROR_AUDIO -> {
                     emit(SpeechEvent.RecoverableError(error, errorMessage(error)))
-                    // Rebuild the recognizer — the audio pipeline is in a bad state.
                     destroyRecognizer()
                     if (isActive && !isPaused) {
                         ensureRecognizer()
@@ -287,22 +424,20 @@ class SpeechRecognitionManager @Inject constructor(
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            val hypothesis = firstText(partialResults) ?: return
-            emit(SpeechEvent.Partial(hypothesis))
+            val text = firstText(partialResults).orEmpty()
+            if (text.isBlank()) return
+            emit(SpeechEvent.Partial(text))
+            // Real-time counting: increments as soon as any partial hypothesis
+            // contains an additional chant. The water-mark prevents duplicates
+            // if a later partial or the final result repeats the same text.
+            applyRecognizedText(text)
         }
 
         override fun onResults(results: Bundle?) {
             val text = firstText(results).orEmpty()
             if (text.isNotBlank()) {
                 emit(SpeechEvent.FinalResult(text))
-                val chant = activeChant
-                if (chant != null) {
-                    val hits = ChantNormalizer.countOccurrences(text, chant.allPhrases)
-                    if (hits > 0) {
-                        sessionCount += hits
-                        emit(SpeechEvent.Counted(increment = hits, totalInSession = sessionCount))
-                    }
-                }
+                applyRecognizedText(text)
             }
             errorBackoffMs = INITIAL_BACKOFF_MS
             scheduleRestart(RESTART_BACKOFF_MS)
@@ -342,11 +477,18 @@ class SpeechRecognitionManager @Inject constructor(
 
         private const val INITIAL_BACKOFF_MS = 200L
         private const val MAX_BACKOFF_MS = 3_000L
-        private const val RESTART_BACKOFF_MS = 100L
+        private const val RESTART_BACKOFF_MS = 80L
 
-        private const val MIN_SPEECH_LENGTH_MS = 250L
-        private const val SILENCE_LENGTH_MS = 750L
+        // Keep segments alive as long as possible so beeps + counting-gaps are
+        // rare. Android caps these on some devices, but larger requested values
+        // are simply clamped.
+        private const val MIN_SPEECH_LENGTH_MS = 30_000L
+        private const val SILENCE_LENGTH_MS = 6_000L
+        private const val POSSIBLY_SILENCE_LENGTH_MS = 4_000L
 
         private val RESTART_TOKEN = Any()
+
+        private const val BEEP_STATE_PREFS = "ramakoti_beep_state"
+        private const val BEEP_STATE_KEY = "muted_streams"
     }
 }

@@ -48,7 +48,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ramakoti.app.BuildConfig
 import com.ramakoti.app.R
 import com.ramakoti.app.domain.model.ThemeMode
-import com.ramakoti.app.ui.components.ChantPickerSheet
 import com.ramakoti.app.ui.components.RamakotiCard
 import kotlinx.coroutines.launch
 import java.time.LocalTime
@@ -130,10 +129,11 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
 
             SectionCard(title = stringResource(R.string.settings_chanting)) {
-                SettingRow(
-                    title = stringResource(R.string.settings_default_chant),
-                    value = stringResource(viewModel.currentChant().displayNameRes),
-                    onClick = viewModel::onChantPickerRequested
+                SettingSwitchRow(
+                    title = stringResource(R.string.settings_lenient),
+                    subtitle = stringResource(R.string.settings_lenient_summary),
+                    checked = state.preferences.lenientMatchingEnabled,
+                    onCheckedChange = viewModel::onLenientMatchingToggled
                 )
                 SettingSwitchRow(
                     title = stringResource(R.string.settings_haptics),
@@ -215,14 +215,6 @@ fun SettingsScreen(
             selected = state.preferences.themeMode,
             onDismiss = viewModel::onThemePickerDismissed,
             onSelect = viewModel::onThemeSelected
-        )
-    }
-
-    if (state.chantPickerVisible) {
-        ChantPickerSheet(
-            selected = viewModel.currentChant(),
-            onDismiss = viewModel::onChantPickerDismissed,
-            onSelected = viewModel::onChantSelected
         )
     }
 

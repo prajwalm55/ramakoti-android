@@ -42,6 +42,7 @@ class PreferencesDataSource @Inject constructor(
         val REMINDER_HOUR = intPreferencesKey("reminder_hour")
         val REMINDER_MINUTE = intPreferencesKey("reminder_minute")
         val LANGUAGE = stringPreferencesKey("language")
+        val LENIENT_MATCHING = booleanPreferencesKey("lenient_matching")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { p ->
@@ -55,7 +56,8 @@ class PreferencesDataSource @Inject constructor(
             reminderEnabled = p[Keys.REMINDER_ENABLED] ?: false,
             reminderHour = p[Keys.REMINDER_HOUR] ?: 7,
             reminderMinute = p[Keys.REMINDER_MINUTE] ?: 0,
-            language = p[Keys.LANGUAGE] ?: UserPreferences.LANGUAGE_SYSTEM
+            language = p[Keys.LANGUAGE] ?: UserPreferences.LANGUAGE_SYSTEM,
+            lenientMatchingEnabled = p[Keys.LENIENT_MATCHING] ?: true
         )
     }
 
@@ -92,6 +94,10 @@ class PreferencesDataSource @Inject constructor(
 
     suspend fun setLanguage(language: String) {
         context.dataStore.edit { it[Keys.LANGUAGE] = language }
+    }
+
+    suspend fun setLenientMatching(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LENIENT_MATCHING] = enabled }
     }
 
     suspend fun clear() {

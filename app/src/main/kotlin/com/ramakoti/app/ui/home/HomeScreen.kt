@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -52,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -66,16 +70,27 @@ import com.ramakoti.app.R
 import com.ramakoti.app.core.util.CountFormatter
 import com.ramakoti.app.ui.components.AnimatedCounter
 import com.ramakoti.app.ui.components.ChantPickerSheet
+import com.ramakoti.app.ui.components.CustomChantEditorDialog
+import com.ramakoti.app.ui.components.DestructiveConfirmDialog
 import com.ramakoti.app.ui.components.PrimaryPillButton
+import com.ramakoti.app.ui.components.PulseRing
 import com.ramakoti.app.ui.components.RamakotiCard
 import com.ramakoti.app.ui.components.SecondaryPillButton
+import com.ramakoti.app.ui.components.resolvedName
 import kotlinx.coroutines.launch
 
 /**
  * Home screen — the primary chanting surface.
  *
- * Handles the microphone permission flow, orchestrates start / pause / stop
- * against [HomeViewModel], and exposes chant selection via a modal sheet.
+ * Layout is a vertical stack of premium-styled cards:
+ *  1. Hero card with the app name + tagline and gentle gradient background.
+ *  2. Selected chant card.
+ *  3. Live counter with animated pulse ring while listening.
+ *  4. Primary + secondary action row.
+ *  5. Today / total summary tiles.
+ *
+ * The screen also owns the mic-permission flow and hosts the chant picker,
+ * chant editor, and delete-confirmation dialogs.
  */
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
@@ -108,14 +123,12 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
         else showMicRationale = true
     }
 
-    // Vibration cue on each counted chant if haptics preference is enabled.
     LaunchedEffect(state.sessionCount) {
         if (state.sessionCount > 0 && state.hapticsEnabled) {
             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
         }
     }
 
-    // Show transient snackbar messages emitted by the view model (e.g. session saved).
     LaunchedEffect(state.transientMessage) {
         state.transientMessage?.let { message ->
             scope.launch {
@@ -134,17 +147,17 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
         ) {
             Spacer(Modifier.height(20.dp))
 
-            HeaderCard(state = state)
+            HeroCard()
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             SelectedChantRow(
-                chantName = stringResource(state.selectedChant.displayNameRes),
+                chantName = state.selectedChant.resolvedName(),
                 onChangeChant = viewModel::onChangeChantRequested,
                 enabled = state.status != SessionStatus.RUNNING
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             SessionCard(
                 sessionCount = state.sessionCount,
@@ -153,7 +166,7 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 partial = state.partialHypothesis
             )
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
 
             ControlsRow(
                 status = state.status,
@@ -165,7 +178,7 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 onReset = viewModel::onResetRequested
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
 
             SummaryRow(
                 todayCount = state.todayCount,
@@ -177,7 +190,7 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
                 UnavailableCard()
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
         }
 
         SnackbarHost(
@@ -185,16 +198,37 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(16.dp)
-        ) { data ->
-            Snackbar(snackbarData = data)
-        }
+        ) { data -> Snackbar(snackbarData = data) }
     }
+
+    // ---- Sheets & dialogs ---------------------------------------------
 
     if (state.chantPickerVisible) {
         ChantPickerSheet(
             selected = state.selectedChant,
+            chants = state.availableChants,
             onDismiss = viewModel::onChantPickerDismissed,
-            onSelected = viewModel::onChantSelected
+            onSelected = viewModel::onChantSelected,
+            onAddCustom = viewModel::onAddCustomChantRequested,
+            onEditCustom = viewModel::onEditCustomChantRequested,
+            onDeleteCustom = viewModel::onDeleteCustomChantRequested
+        )
+    }
+
+    state.chantEditor?.let { editorState ->
+        CustomChantEditorDialog(
+            existing = editorState.editing,
+            onDismiss = viewModel::onCustomChantEditorDismissed,
+            onSave = viewModel::onCustomChantSaved
+        )
+    }
+
+    state.chantPendingDelete?.let { chant ->
+        DestructiveConfirmDialog(
+            title = stringResource(R.string.custom_chant_delete_title),
+            message = stringResource(R.string.custom_chant_delete_message, chant.resolvedName()),
+            onConfirm = viewModel::onDeleteCustomChantConfirmed,
+            onDismiss = viewModel::onDeleteCustomChantDismissed
         )
     }
 
@@ -251,24 +285,41 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
     }
 }
 
+// ---- Sub-composables ---------------------------------------------------
+
 @Composable
-private fun HeaderCard(state: HomeUiState) {
-    RamakotiCard(
+private fun HeroCard() {
+    val gradient = Brush.linearGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer
+        )
+    )
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(20.dp),
-        elevation = 0.dp
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = stringResource(R.string.app_tagline),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(gradient)
+                .padding(horizontal = 22.dp, vertical = 20.dp)
+        ) {
+            Column {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.app_tagline),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                )
+            }
         }
     }
 }
@@ -316,8 +367,8 @@ private fun SessionCard(
 ) {
     RamakotiCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(vertical = 28.dp, horizontal = 20.dp),
-        elevation = 4.dp
+        contentPadding = PaddingValues(vertical = 32.dp, horizontal = 20.dp),
+        elevation = 6.dp
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -328,17 +379,23 @@ private fun SessionCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(8.dp))
-            AnimatedCounter(
-                value = sessionCount,
-                style = MaterialTheme.typography.displayLarge.copy(
-                    fontWeight = FontWeight.Bold
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics {
-                    contentDescription = "Current session count: $sessionCount"
-                }
-            )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(220.dp)
+            ) {
+                PulseRing(active = listening && status == SessionStatus.RUNNING)
+                AnimatedCounter(
+                    value = sessionCount,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.semantics {
+                        contentDescription = "Current session count: $sessionCount"
+                    }
+                )
+            }
             Spacer(Modifier.height(12.dp))
             StatusPill(status = status, listening = listening)
             AnimatedVisibility(
@@ -387,8 +444,8 @@ private fun StatusPill(status: SessionStatus, listening: Boolean) {
     }
     Box(
         modifier = Modifier
-            .background(color = bg, shape = RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .background(color = bg, shape = RoundedCornerShape(24.dp))
+            .padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
         Text(text = label, style = MaterialTheme.typography.labelLarge, color = fg)
     }
@@ -489,7 +546,7 @@ private fun SummaryCard(
     modifier: Modifier = Modifier
 ) {
     RamakotiCard(
-        modifier = modifier.heightIn(min = 108.dp),
+        modifier = modifier.heightIn(min = 110.dp),
         contentPadding = PaddingValues(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

@@ -41,6 +41,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ramakoti.app.R
 import com.ramakoti.app.core.util.CountFormatter
+import com.ramakoti.app.ui.components.DestructiveConfirmDialog
 import com.ramakoti.app.ui.components.PrimaryPillButton
 import com.ramakoti.app.ui.components.RamakotiCard
 import com.ramakoti.app.ui.components.SecondaryPillButton
@@ -71,7 +72,7 @@ fun GoalsScreen(viewModel: GoalsViewModel = hiltViewModel()) {
                 current = state.currentTotal,
                 completed = goal.completedAtMs != null,
                 onEdit = viewModel::showEditor,
-                onDelete = viewModel::deleteActiveGoal
+                onDelete = viewModel::requestDelete
             )
         }
         Spacer(Modifier.height(24.dp))
@@ -82,6 +83,15 @@ fun GoalsScreen(viewModel: GoalsViewModel = hiltViewModel()) {
             initialValue = state.goal?.target,
             onDismiss = viewModel::hideEditor,
             onSubmit = viewModel::submitGoal
+        )
+    }
+
+    if (state.deleteConfirmVisible) {
+        DestructiveConfirmDialog(
+            title = stringResource(R.string.delete_goal_title),
+            message = stringResource(R.string.delete_goal_message),
+            onConfirm = viewModel::confirmDelete,
+            onDismiss = viewModel::dismissDelete
         )
     }
 }

@@ -29,21 +29,28 @@ class GoalsViewModel @Inject constructor(
     data class State(
         val goal: Goal? = null,
         val currentTotal: Int = 0,
-        val editorVisible: Boolean = false
+        val editorVisible: Boolean = false,
+        val deleteConfirmVisible: Boolean = false
     )
 
     private val editorVisible = MutableStateFlow(false)
+    private val deleteConfirmVisible = MutableStateFlow(false)
 
     val state: StateFlow<State> = combine(
         observeActiveGoal(),
         observeTotalCount(),
-        editorVisible
-    ) { goal, total, editor ->
-        // Auto-mark completed if we surpass the target.
+        editorVisible,
+        deleteConfirmVisible
+    ) { goal, total, editor, deleteConfirm ->
         if (goal != null && goal.completedAtMs == null && total >= goal.target) {
             viewModelScope.launch { markCompleted(goal) }
         }
-        State(goal = goal, currentTotal = total, editorVisible = editor)
+        State(
+            goal = goal,
+            currentTotal = total,
+            editorVisible = editor,
+            deleteConfirmVisible = deleteConfirm
+        )
     }
         .stateIn(
             scope = viewModelScope,
@@ -63,8 +70,11 @@ class GoalsViewModel @Inject constructor(
         }
     }
 
-    fun deleteActiveGoal() {
+    fun requestDelete() { deleteConfirmVisible.value = true }
+    fun dismissDelete() { deleteConfirmVisible.value = false }
+    fun confirmDelete() {
         val g = state.value.goal ?: return
+        deleteConfirmVisible.value = false
         viewModelScope.launch { deleteGoal(g) }
     }
 }

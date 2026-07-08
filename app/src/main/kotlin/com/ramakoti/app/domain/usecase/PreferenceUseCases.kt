@@ -50,3 +50,9 @@ class SetReminderUseCase @Inject constructor(
         prefs.setReminderTime(hour, minute)
     }
 }
+
+class SetLenientMatchingUseCase @Inject constructor(
+    private val prefs: PreferencesRepository
+) {
+    suspend operator fun invoke(enabled: Boolean) = prefs.setLenientMatching(enabled)
+}

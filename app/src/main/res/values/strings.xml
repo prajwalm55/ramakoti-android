@@ -36,6 +36,32 @@
     <string name="chant_hare_rama_hare_krishna">Hare Rama Hare Krishna</string>
     <string name="chant_picker_title">Choose your chant</string>
     <string name="chant_picker_subtitle">Only the selected chant will be counted.</string>
+    <string name="chant_picker_add_custom">Add your own chant</string>
+    <string name="chant_picker_edit">Edit</string>
+    <string name="chant_picker_delete">Delete</string>
+    <string name="chant_picker_custom_label">Custom</string>
+
+    <string name="custom_chant_editor_title_add">Add chant</string>
+    <string name="custom_chant_editor_title_edit">Edit chant</string>
+    <string name="custom_chant_display_name_label">Chant name</string>
+    <string name="custom_chant_display_name_hint">e.g. Sri Krishna</string>
+    <string name="custom_chant_phrase_label">Words to listen for</string>
+    <string name="custom_chant_phrase_hint">Type exactly what you chant, e.g. "sri krishna"</string>
+    <string name="custom_chant_aliases_label">Alternative pronunciations (optional)</string>
+    <string name="custom_chant_aliases_hint">Comma separated: shri krishna, sri krishnaa</string>
+    <string name="custom_chant_aliases_helper">Add different ways you may pronounce the chant so it is counted even when spoken differently.</string>
+    <string name="custom_chant_delete_title">Delete this chant?</string>
+    <string name="custom_chant_delete_message">"%1$s" will be removed from your chants. Existing history is preserved.</string>
+    <string name="custom_chant_save_error">Please enter a chant name and phrase.</string>
+
+    <string name="delete_session_title">Delete this session?</string>
+    <string name="delete_session_message">This session and its count will be permanently removed from your history.</string>
+    <string name="delete_goal_title">Remove goal?</string>
+    <string name="delete_goal_message">Your progress will remain in history. You can set a new goal any time.</string>
+
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_add">Add</string>
 
     <!-- Reset confirmation -->
     <string name="reset_dialog_title">Reset current session?</string>
@@ -130,6 +156,8 @@
     <string name="settings_haptics_summary">Gentle tick each time a chant is counted.</string>
     <string name="settings_sound">Count sound</string>
     <string name="settings_sound_summary">Subtle sound cue each time a chant is counted.</string>
+    <string name="settings_lenient">Lenient matching</string>
+    <string name="settings_lenient_summary">Recommended for elderly devotees. Counts a chant when at least half of its words match, so slight mispronunciations are still recognised.</string>
 
     <string name="settings_reminders">Reminders</string>
     <string name="settings_reminder_enabled">Daily reminder</string>

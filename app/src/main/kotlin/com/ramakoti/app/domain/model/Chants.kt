@@ -3,10 +3,11 @@ package com.ramakoti.app.domain.model
 import com.ramakoti.app.R
 
 /**
- * Catalog of chants supported by Ramakoti.
+ * Catalog of built-in chants supported by Ramakoti out of the box.
  *
- * Aliases capture common spelling and pronunciation variations that the
- * Android [android.speech.SpeechRecognizer] may emit for the same chant.
+ * Custom chants live in the database (see
+ * `com.ramakoti.app.domain.repository.CustomChantRepository`) and are merged
+ * with this list at the domain layer via `ObserveAllChantsUseCase`.
  */
 object Chants {
     const val ID_SRI_RAMA = "sri_rama"
@@ -19,17 +20,21 @@ object Chants {
         id = ID_SRI_RAMA,
         displayNameRes = R.string.chant_sri_rama,
         primaryPhrase = "sri rama",
-        aliases = listOf("shri rama", "sriram", "shriram", "sri raam", "sriramaa", "shri raam")
+        aliases = listOf(
+            "shri rama", "sriram", "shriram", "sri raam", "sriramaa", "shri raam",
+            "sri ram", "shri ram", "shree rama", "shree ram"
+        )
     )
 
-    val ALL: List<Chant> = listOf(
+    val BUILT_IN: List<Chant> = listOf(
         DEFAULT,
         Chant(
             id = ID_JAI_SRI_RAM,
             displayNameRes = R.string.chant_jai_sri_ram,
             primaryPhrase = "jai sri ram",
             aliases = listOf(
-                "jai shri ram", "jai sriram", "jai shriram", "jai sri rama", "jay sri ram", "jaya sri ram"
+                "jai shri ram", "jai sriram", "jai shriram", "jai sri rama",
+                "jay sri ram", "jaya sri ram", "jai shree ram", "jay shree ram"
             )
         ),
         Chant(
@@ -37,8 +42,9 @@ object Chants {
             displayNameRes = R.string.chant_om_namah_shivaya,
             primaryPhrase = "om namah shivaya",
             aliases = listOf(
-                "om namah shivay", "aum namah shivaya", "om nama shivaya", "ohm namah shivaya",
-                "om namah sivaya", "om nama shivay"
+                "om namah shivay", "aum namah shivaya", "om nama shivaya",
+                "ohm namah shivaya", "om namah sivaya", "om nama shivay",
+                "om namah shivya", "aum nama shivaya"
             )
         ),
         Chant(
@@ -46,7 +52,8 @@ object Chants {
             displayNameRes = R.string.chant_om_namo_narayanaya,
             primaryPhrase = "om namo narayanaya",
             aliases = listOf(
-                "om namo narayana", "aum namo narayanaya", "om namo narayan", "ohm namo narayanaya"
+                "om namo narayana", "aum namo narayanaya", "om namo narayan",
+                "ohm namo narayanaya", "om namo naaraayanaaya"
             )
         ),
         Chant(
@@ -54,11 +61,18 @@ object Chants {
             displayNameRes = R.string.chant_hare_rama_hare_krishna,
             primaryPhrase = "hare rama hare krishna",
             aliases = listOf(
-                "hare krishna hare rama", "hari rama hari krishna", "hare ram hare krishna",
-                "hare krishna hare ram"
+                "hare krishna hare rama", "hari rama hari krishna",
+                "hare ram hare krishna", "hare krishna hare ram",
+                "hare raama hare krishna"
             )
         )
     )
 
-    fun byId(id: String?): Chant = ALL.firstOrNull { it.id == id } ?: DEFAULT
+    /** Retained for backwards-compatibility with earlier call-sites. */
+    @Deprecated("Use BUILT_IN, or observe combined catalog via ObserveAllChantsUseCase.")
+    val ALL: List<Chant> get() = BUILT_IN
+
+    fun builtInById(id: String?): Chant? = BUILT_IN.firstOrNull { it.id == id }
+
+    fun byId(id: String?): Chant = builtInById(id) ?: DEFAULT
 }

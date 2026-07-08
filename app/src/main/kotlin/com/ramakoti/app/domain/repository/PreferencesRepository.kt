@@ -16,5 +16,6 @@ interface PreferencesRepository {
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setReminderTime(hour: Int, minute: Int)
     suspend fun setLanguage(language: String)
+    suspend fun setLenientMatching(enabled: Boolean)
     suspend fun clear()
 }

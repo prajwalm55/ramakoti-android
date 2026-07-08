@@ -10,11 +10,21 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class BackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAtMs: Long,
     val sessions: List<SessionRecord>,
     val goals: List<GoalRecord>,
+    val customChants: List<CustomChantRecord> = emptyList(),
     val preferences: PreferencesRecord? = null
+)
+
+@Serializable
+data class CustomChantRecord(
+    val id: Long,
+    val displayName: String,
+    val primaryPhrase: String,
+    val aliases: List<String> = emptyList(),
+    val createdAtMs: Long
 )
 
 @Serializable
